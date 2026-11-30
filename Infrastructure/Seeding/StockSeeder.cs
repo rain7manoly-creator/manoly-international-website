@@ -203,6 +203,19 @@ public static class StockSeeder
         if (!await db.StockImports.AnyAsync(i => i.Name == woodStep, ct))
             await LoadWoodAsync(db, woodStep, logger, ct);
 
+        // New Area Z warehouse «مخزن اكسسوارات خزاين» with the cabinet accessories of تسعيرة 4386 + 4387 (30/11)
+        const string accZStep = "accessories-area-z-2026-11-30";
+        if (!await db.StockImports.AnyAsync(i => i.Name == accZStep, ct))
+        {
+            try { await LoadAccessoriesAreaZAsync(db, accZStep, logger, ct); }
+            catch (Exception ex)
+            {
+                // Never stop the app from starting over this import: log it and try again next start
+                logger.LogError(ex, "Accessories Area Z import failed");
+                db.ChangeTracker.Clear();
+            }
+        }
+
         // Two staff accounts edit only the wood warehouse
         const string woodUsersStep = "users-wood-only-2026-11-24";
         if (!await db.StockImports.AnyAsync(i => i.Name == woodUsersStep, ct))
@@ -357,6 +370,98 @@ public static class StockSeeder
         db.StockImports.Add(StockImport.Create(step));
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Wood stock: {Added} added, {Updated} updated", added, updated);
+    }
+
+    private record AccRow(string name, List<string> codes, int qty);
+
+    private static async Task LoadAccessoriesAreaZAsync(AppDbContext db, string step, ILogger logger, CancellationToken ct)
+    {
+        await using var stream = typeof(StockSeeder).Assembly.GetManifestResourceStream(ResourcePrefix + step + ".json")
+            ?? throw new InvalidOperationException($"{step}.json missing");
+        var rows = await JsonSerializer.DeserializeAsync<List<AccRow>>(stream, cancellationToken: ct) ?? new();
+        const string whName = "مخزن اكسسوارات خزاين";
+        const string note = "تسعيرة 4386 + 4387 — 30/11/2026";
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            // 1. The Area Z warehouse (created if it isn't there yet)
+            var warehouses = await db.AreaZWarehouses.ToListAsync(ct);
+            var wh = warehouses.FirstOrDefault(w => w.Name.Trim() == whName);
+            if (wh == null)
+            {
+                wh = AreaZWarehouse.Create(whName, (warehouses.Max(w => (int?)w.SortOrder) ?? 0) + 1);
+                db.AreaZWarehouses.Add(wh);
+                await db.SaveChangesAsync(ct);
+            }
+
+            // 2. The accessories category: an existing «اكسسوارات / إكسسوارات / اكسسورات…» one, else a new «اكسسوارات»
+            static string Norm(string t) => t.Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا").Replace(" ", "").Trim();
+            var categories = await db.Categories.ToListAsync(ct);
+            var cat = categories.FirstOrDefault(c => Norm(c.Name) == "اكسسوارات")
+                   ?? categories.FirstOrDefault(c => Norm(c.Name).StartsWith("اكسس"))
+                   ?? categories.FirstOrDefault(c => Norm(c.Name).Contains("اكسس"));
+            if (cat == null)
+            {
+                cat = Category.Create("اكسسوارات", "import");
+                db.Categories.Add(cat);
+                await db.SaveChangesAsync(ct);
+            }
+
+            // 3. Each item: the product that already carries its code (or has the same name), else a new product
+            var products = await db.Products.ToListAsync(ct);
+            static bool HasCode(string name, string code) =>
+                System.Text.RegularExpressions.Regex.IsMatch(name, $"(?<![0-9A-Za-z]){System.Text.RegularExpressions.Regex.Escape(code)}(?![0-9A-Za-z])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int created = 0, found = 0, moved = 0, added = 0, updated = 0;
+            foreach (var r in rows)
+            {
+                if (r.qty <= 0) continue;
+                var product = r.codes.Count > 0
+                    ? products.Where(p => r.codes.Any(c => HasCode(p.Name, c)))
+                              .OrderBy(p => p.CategoryId == cat.Id ? 0 : 1).ThenBy(p => p.Id).FirstOrDefault()
+                    : null;
+                product ??= products.FirstOrDefault(p => Norm(p.Name) == Norm(r.name));
+                if (product == null)
+                {
+                    product = Product.Create(r.name, cat.Id, "import");
+                    db.Products.Add(product);
+                    products.Add(product);
+                    created++;
+                }
+                else
+                {
+                    found++;
+                    if (product.CategoryId != cat.Id
+                        && !products.Any(p => p.Id != product.Id && p.CategoryId == cat.Id && p.Name == product.Name))
+                    {
+                        product.Update(product.Name, cat.Id, "import");   // all of these sit under accessories
+                        moved++;
+                    }
+                }
+                await db.SaveChangesAsync(ct);
+
+                // Set (not add): one active entry per product in this warehouse, counted in single pieces
+                var entry = await db.AreaZInventory.FirstOrDefaultAsync(a => a.ProductId == product.Id && a.WarehouseId == wh.Id && !a.IsDispatched, ct);
+                if (entry == null)
+                {
+                    db.AreaZInventory.Add(AreaZInventory.Create(product.Id, r.qty, 1, "import", wh.Id, note));
+                    added++;
+                }
+                else
+                {
+                    entry.Update(r.qty, 1, entry.Notes ?? note, "import");
+                    updated++;
+                }
+                await db.SaveChangesAsync(ct);
+            }
+
+            db.StockImports.Add(StockImport.Create(step));
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            logger.LogWarning("Accessories Area Z «{W}» in category «{C}»: {Created} new product(s), {Found} existing ({Moved} moved to the category), {Added} entries added, {Updated} updated",
+                wh.Name, cat.Name, created, found, moved, added, updated);
+        });
     }
 
     private record MetroZRow(string kind, int height, int length, string color, int cartons, int drawers, int perCarton);
