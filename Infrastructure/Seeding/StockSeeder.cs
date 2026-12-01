@@ -216,6 +216,18 @@ public static class StockSeeder
             }
         }
 
+        // New Area Z warehouse «مخزن سلال غسيل ونفايات وسوبر ماجيك» (تسعيرة 8631 + 8632, 1/12)
+        const string binsZStep = "bins-area-z-2026-12-01";
+        if (!await db.StockImports.AnyAsync(i => i.Name == binsZStep, ct))
+        {
+            try { await LoadBinsAreaZAsync(db, binsZStep, logger, ct); }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Bins Area Z import failed");
+                db.ChangeTracker.Clear();
+            }
+        }
+
         // Two staff accounts edit only the wood warehouse
         const string woodUsersStep = "users-wood-only-2026-11-24";
         if (!await db.StockImports.AnyAsync(i => i.Name == woodUsersStep, ct))
@@ -461,6 +473,95 @@ public static class StockSeeder
             await tx.CommitAsync(ct);
             logger.LogWarning("Accessories Area Z «{W}» in category «{C}»: {Created} new product(s), {Found} existing ({Moved} moved to the category), {Added} entries added, {Updated} updated",
                 wh.Name, cat.Name, created, found, moved, added, updated);
+        });
+    }
+
+    private record BinRow(string name, string type, List<string> codes, string? color, int qty);
+
+    /// <summary>
+    /// Waste bins, laundry baskets and Super Magic into a new Area Z warehouse. An item is the existing product
+    /// whose name has its type (نفايات / غسيل / سوبر ماجيك), every code (20AS, 400-35W, دوم + 20+20…) as a whole
+    /// word, and its colour; otherwise a new product under «سلال». Counted in single pieces; set, not added.
+    /// </summary>
+    private static async Task LoadBinsAreaZAsync(AppDbContext db, string step, ILogger logger, CancellationToken ct)
+    {
+        await using var stream = typeof(StockSeeder).Assembly.GetManifestResourceStream(ResourcePrefix + step + ".json")
+            ?? throw new InvalidOperationException($"{step}.json missing");
+        var rows = await JsonSerializer.DeserializeAsync<List<BinRow>>(stream, cancellationToken: ct) ?? new();
+        const string whName = "مخزن سلال غسيل ونفايات وسوبر ماجيك";
+        const string note = "تسعيرة 8631 + 8632 — 1/12/2026";
+
+        static string Norm(string t) => t.ToLowerInvariant()
+            .Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا").Replace("ة", "ه").Replace("ى", "ي")
+            // the sheets say جرانيت, the catalogue says سكني; Glass is زجاج
+            .Replace("غرانيت", "سكني").Replace("جرانيت", "سكني").Replace("granite", "سكني").Replace("white", "ابيض")
+            .Replace("glass", "زجاج")
+            .Replace("super magic", "سوبرماجيك").Replace("supermagic", "سوبرماجيك").Replace("سوبر ماجيك", "سوبرماجيك")
+            .Replace("جلاس", "زجاج").Replace(" ", "");
+        static bool HasWord(string normName, string token)
+        {
+            var t = System.Text.RegularExpressions.Regex.Escape(Norm(token));
+            return System.Text.RegularExpressions.Regex.IsMatch(normName, $"(?<![0-9a-z]){t}(?![0-9a-z])");
+        }
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            var warehouses = await db.AreaZWarehouses.ToListAsync(ct);
+            var wh = warehouses.FirstOrDefault(w => w.Name.Trim() == whName);
+            if (wh == null)
+            {
+                wh = AreaZWarehouse.Create(whName, (warehouses.Max(w => (int?)w.SortOrder) ?? 0) + 1);
+                db.AreaZWarehouses.Add(wh);
+                await db.SaveChangesAsync(ct);
+            }
+
+            // «سلال»: an existing one (سلال / سلة…), else a new one
+            var categories = await db.Categories.ToListAsync(ct);
+            var cat = categories.FirstOrDefault(c => Norm(c.Name) == "سلال")
+                   ?? categories.FirstOrDefault(c => Norm(c.Name).StartsWith("سلال") || Norm(c.Name).StartsWith("سله"));
+            if (cat == null)
+            {
+                cat = Category.Create("سلال", "import");
+                db.Categories.Add(cat);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var products = await db.Products.ToListAsync(ct);
+            int created = 0, found = 0, added = 0, updated = 0;
+            var log = new List<string>();
+            foreach (var r in rows)
+            {
+                if (r.qty <= 0) continue;
+                var product = products
+                    .Where(p => { var n = Norm(p.Name);
+                        return n.Contains(Norm(r.type)) && r.codes.All(c => HasWord(n, c)) && (r.color == null || n.Contains(Norm(r.color))); })
+                    .OrderBy(p => p.CategoryId == cat.Id ? 0 : 1).ThenBy(p => p.Name.Length).ThenBy(p => p.Id)
+                    .FirstOrDefault()
+                    ?? products.FirstOrDefault(p => Norm(p.Name) == Norm(r.name));
+                if (product == null)
+                {
+                    product = Product.Create(r.name, cat.Id, "import");
+                    db.Products.Add(product);
+                    products.Add(product);
+                    created++;
+                    log.Add($"+ {r.name}");
+                }
+                else { found++; log.Add($"= {r.name} → {product.Name}"); }
+                await db.SaveChangesAsync(ct);
+
+                var entry = await db.AreaZInventory.FirstOrDefaultAsync(a => a.ProductId == product.Id && a.WarehouseId == wh.Id && !a.IsDispatched, ct);
+                if (entry == null) { db.AreaZInventory.Add(AreaZInventory.Create(product.Id, r.qty, 1, "import", wh.Id, note)); added++; }
+                else { entry.Update(r.qty, 1, entry.Notes ?? note, "import"); updated++; }
+                await db.SaveChangesAsync(ct);
+            }
+
+            db.StockImports.Add(StockImport.Create(step));
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            logger.LogWarning("Bins Area Z «{W}» / «{C}»: {Created} new, {Found} existing, {Added} added, {Updated} updated\n{Log}",
+                wh.Name, cat.Name, created, found, added, updated, string.Join("\n", log));
         });
     }
 
