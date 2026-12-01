@@ -228,6 +228,38 @@ public static class StockSeeder
             }
         }
 
+        // «سلال غسيل قلاب 450-48» is the existing «سلة غسيل ميترو(450W) قلاب»: move its Area Z count there, drop the duplicate
+        const string kallabStep = "merge-kallab-450-2026-12-01";
+        if (!await db.StockImports.AnyAsync(i => i.Name == kallabStep, ct))
+        {
+            try
+            {
+                var dup = await db.Products.FirstOrDefaultAsync(p => p.Name == "سلال غسيل قلاب 450-48" && p.CreatedBy == "import", ct);
+                var real = (await db.Products.Where(p => p.Id != (dup == null ? 0 : dup.Id)).ToListAsync(ct))
+                    .Where(p => { var n = p.Name.Replace(" ", "").ToLowerInvariant(); return n.Contains("غسيل") && n.Contains("قلاب") && n.Contains("450w"); })
+                    .OrderBy(p => p.Id).FirstOrDefault();
+                if (dup != null && real != null)
+                {
+                    foreach (var e in await db.AreaZInventory.Where(a => a.ProductId == dup.Id && !a.IsDispatched).ToListAsync(ct))
+                    {
+                        var target = await db.AreaZInventory.FirstOrDefaultAsync(a => a.ProductId == real.Id && a.WarehouseId == e.WarehouseId && !a.IsDispatched, ct);
+                        if (target == null) db.AreaZInventory.Add(AreaZInventory.Create(real.Id, e.BundleCount, e.UnitsPerBundle, "import", e.WarehouseId, e.Notes));
+                        else target.Update(e.BundleCount, e.UnitsPerBundle, target.Notes ?? e.Notes, "import");
+                    }
+                    await db.SaveChangesAsync(ct);
+                    if (!await db.ShelfInventory.AnyAsync(si => si.ProductId == dup.Id, ct))
+                    {
+                        db.AreaZInventory.RemoveRange(await db.AreaZInventory.Where(a => a.ProductId == dup.Id).ToListAsync(ct));
+                        db.Products.Remove(dup);
+                    }
+                }
+                db.StockImports.Add(StockImport.Create(kallabStep));
+                await db.SaveChangesAsync(ct);
+                logger.LogWarning("Kallab merge: dup {Dup} → {Real}", dup?.Id, real?.Name);
+            }
+            catch (Exception ex) { logger.LogError(ex, "Kallab merge failed"); db.ChangeTracker.Clear(); }
+        }
+
         // Two staff accounts edit only the wood warehouse
         const string woodUsersStep = "users-wood-only-2026-11-24";
         if (!await db.StockImports.AnyAsync(i => i.Name == woodUsersStep, ct))
