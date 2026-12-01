@@ -260,6 +260,14 @@ public static class StockSeeder
             catch (Exception ex) { logger.LogError(ex, "Kallab merge failed"); db.ChangeTracker.Clear(); }
         }
 
+        // Stock «سلال النفايات والغسيل»: a line for every waste-bin / laundry-basket product, linked, = shelves + Area Z
+        const string binsStockStep = "bins-stock-group-2026-12-01";
+        if (!await db.StockImports.AnyAsync(i => i.Name == binsStockStep, ct))
+        {
+            try { await BuildBinsStockAsync(db, binsStockStep, logger, ct); }
+            catch (Exception ex) { logger.LogError(ex, "Bins stock group failed"); db.ChangeTracker.Clear(); }
+        }
+
         // Two staff accounts edit only the wood warehouse
         const string woodUsersStep = "users-wood-only-2026-11-24";
         if (!await db.StockImports.AnyAsync(i => i.Name == woodUsersStep, ct))
@@ -506,6 +514,59 @@ public static class StockSeeder
             logger.LogWarning("Accessories Area Z «{W}» in category «{C}»: {Created} new product(s), {Found} existing ({Moved} moved to the category), {Added} entries added, {Updated} updated",
                 wh.Name, cat.Name, created, found, moved, added, updated);
         });
+    }
+
+    private static async Task BuildBinsStockAsync(AppDbContext db, string step, ILogger logger, CancellationToken ct)
+    {
+        static string N(string t) => t.Replace("أ", "ا").Replace("إ", "ا").Replace("آ", "ا").Replace("ة", "ه").Replace("ى", "ي").Replace(" ", "");
+
+        // The group: one already made with this meaning (سلال + نفايات/غسيل), else a new one, counted in pieces
+        var groups = await db.StockGroups.ToListAsync(ct);
+        var group = groups.FirstOrDefault(g => N(g.Name).Contains("سلال") && (N(g.Name).Contains("نفايات") || N(g.Name).Contains("غسيل")));
+        if (group == null)
+        {
+            group = StockGroup.Create("سلال النفايات والغسيل", false, (groups.Max(g => (int?)g.SortOrder) ?? 0) + 1);
+            db.StockGroups.Add(group);
+            await db.SaveChangesAsync(ct);
+        }
+        var family = group.Key;
+
+        // Every waste-bin and laundry-basket product
+        var products = (await db.Products.ToListAsync(ct))
+            .Where(p => { var n = N(p.Name); return (n.Contains("نفايات") || n.Contains("غسيل")) && (n.Contains("سله") || n.Contains("سلال")); })
+            .OrderBy(p => N(p.Name).Contains("غسيل") ? 1 : 0).ThenBy(p => p.Name).ToList();
+        var existing = await db.StockItems.Where(s => s.Family == family).ToListAsync(ct);
+        var sort = (await db.StockItems.MaxAsync(s => (int?)s.SortOrder, ct) ?? 0);
+        int made = 0, linked = 0, skipped = 0;
+        foreach (var p in products)
+        {
+            if (p.StockItemId != null && !existing.Any(l => l.Id == p.StockItemId)) { skipped++; continue; }   // already counted in another stock
+            var line = existing.FirstOrDefault(l => l.Id == p.StockItemId) ?? existing.FirstOrDefault(l => l.Name == p.Name.Trim());
+            if (line == null)
+            {
+                line = StockItem.Create(family, p.Name.Trim(), null, null, null, null, ++sort, null, null, null, null, null, 0, null, null);
+                db.StockItems.Add(line);
+                await db.SaveChangesAsync(ct);
+                existing.Add(line);
+                made++;
+            }
+            if (p.StockItemId != line.Id) { p.LinkStock(line.Id, "import"); linked++; }
+        }
+        await db.SaveChangesAsync(ct);
+
+        // Each line = what is on the shelves + in Area Z, in pieces
+        foreach (var line in existing)
+        {
+            var shelf = await db.ShelfInventory.Where(si => si.Product.StockItemId == line.Id).SumAsync(si => (int?)(si.BundleCount * si.UnitsPerBundle), ct) ?? 0;
+            var z = await db.AreaZInventory.Where(a => !a.IsDispatched && a.Product.StockItemId == line.Id).SumAsync(a => (int?)(a.BundleCount * a.UnitsPerBundle), ct) ?? 0;
+            var before = line.Total;
+            if (before == shelf + z) continue;
+            line.SetValues(line.Warehouse, null, line.Ordered, line.OnWay, shelf + z, "import");
+            db.StockMovements.Add(StockMovement.Create(line, shelf + z - (before ?? 0), before, shelf + z, "سلال النفايات والغسيل: من الرفوف و Area Z", null, "import"));
+        }
+        db.StockImports.Add(StockImport.Create(step));
+        await db.SaveChangesAsync(ct);
+        logger.LogWarning("Bins stock «{G}»: {P} products, {M} lines made, {L} linked, {S} already in another stock", group.Name, products.Count, made, linked, skipped);
     }
 
     private record BinRow(string name, string type, List<string> codes, string? color, int qty);
