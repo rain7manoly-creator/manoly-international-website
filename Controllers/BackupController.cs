@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using ManolyWarehouse.Application.Services;
 using ManolyWarehouse.Infrastructure.Persistence;
 
@@ -13,7 +14,18 @@ public class BackupController : Controller
     private readonly IBackupService _backups;
     private readonly AppDbContext _db;
     private readonly MailSender _mail;
-    public BackupController(IBackupService backups, AppDbContext db, MailSender mail) { _backups = backups; _db = db; _mail = mail; }
+    private readonly IConfiguration _config;
+    public BackupController(IBackupService backups, AppDbContext db, MailSender mail, IConfiguration config) { _backups = backups; _db = db; _mail = mail; _config = config; }
+
+    /// <summary>Only the owner account (Seed:AdminUserName, "admin" by default) may use this page — not every admin.</summary>
+    public static bool IsOwner(System.Security.Claims.ClaimsPrincipal user, IConfiguration config) =>
+        string.Equals(user.Identity?.Name, config["Seed:AdminUserName"] ?? "admin", StringComparison.OrdinalIgnoreCase);
+
+    public override void OnActionExecuting(ActionExecutingContext context)
+    {
+        if (!IsOwner(User, _config)) context.Result = Forbid();
+        base.OnActionExecuting(context);
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(CancellationToken ct)
