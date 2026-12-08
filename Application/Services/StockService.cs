@@ -504,7 +504,7 @@ public class StockService : IStockService
     }
 
     // ─── Match with the warehouse ───────────────────────────────────────
-    private static readonly string[] WarehouseFamilies = { "metro", "sh", "screws", "kent" };
+    public static readonly string[] WarehouseFamilies = { "metro", "sh", "screws", "kent" };
 
     /// <summary>
     /// 1. Links every unlinked product (shelves, Area Z, catalog) to its Metro/SH/screws/Kent line by name.

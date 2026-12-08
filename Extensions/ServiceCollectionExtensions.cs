@@ -124,6 +124,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IStockService, StockService>();
         services.AddScoped<IWoodService, WoodService>();
+        services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IBackupService, BackupService>();
+        services.AddSingleton<MailSender>();
+        services.AddHostedService<DailyJob>();   // evening backup + report email
         services.AddScoped<IWarehouseMapExport, WarehouseMapExport>();
         services.AddScoped<IStockFileExport, StockFileExport>();
         services.AddScoped<IUserService, UserService>();

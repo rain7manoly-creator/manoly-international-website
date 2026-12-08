@@ -28,6 +28,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
     public DbSet<StockGroup> StockGroups => Set<StockGroup>();
     public DbSet<WoodItem> WoodItems => Set<WoodItem>();
     public DbSet<WoodMovement> WoodMovements => Set<WoodMovement>();
+    public DbSet<BackupFile> BackupFiles => Set<BackupFile>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

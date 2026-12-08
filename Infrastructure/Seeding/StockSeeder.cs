@@ -268,6 +268,21 @@ public static class StockSeeder
             catch (Exception ex) { logger.LogError(ex, "Bins stock group failed"); db.ChangeTracker.Clear(); }
         }
 
+        // Every product still outside the stock goes into one (by its name), 8/12
+        const string connectAllStep = "connect-remaining-products-2026-12-08";
+        if (!await db.StockImports.AnyAsync(i => i.Name == connectAllStep, ct))
+        {
+            try
+            {
+                var r = await ManolyWarehouse.Application.Services.StockAutoConnect.ConnectAsync(db, null, ct);
+                db.StockImports.Add(StockImport.Create(connectAllStep));
+                await db.SaveChangesAsync(ct);
+                logger.LogWarning("Connect remaining: {P} products, {L} new lines; {G}", r.Products, r.Lines,
+                    string.Join(" | ", r.PerGroup.OrderByDescending(x => x.Value).Select(x => $"{x.Key}: {x.Value}")));
+            }
+            catch (Exception ex) { logger.LogError(ex, "Connect remaining products failed"); db.ChangeTracker.Clear(); }
+        }
+
         // Two staff accounts edit only the wood warehouse
         const string woodUsersStep = "users-wood-only-2026-11-24";
         if (!await db.StockImports.AnyAsync(i => i.Name == woodUsersStep, ct))

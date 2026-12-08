@@ -164,6 +164,10 @@ public class ProductService : IProductService
             "Product {Id} created: {Name} (cat {CategoryId}) by {User}",
             product.Id, trimmed, categoryId, userId);
 
+        // A new product goes straight into the stock it belongs to (by its name), so nothing is left unconnected
+        try { await StockAutoConnect.ConnectAsync(_db, new[] { product.Id }, ct); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Auto-connect of product {Id} failed", product.Id); }
+
         return product.Id;
     }
 

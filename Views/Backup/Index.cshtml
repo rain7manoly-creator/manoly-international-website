@@ -1,0 +1,71 @@
+@model IReadOnlyList<ManolyWarehouse.Application.Services.BackupInfo>
+@using ManolyWarehouse.Extensions
+@{
+    ViewData["Title"] = "النسخ الاحتياطي";
+    bool mailOn = ViewBag.MailOn;
+    string? last = ViewBag.Last;
+}
+
+<div class="px-4 pt-5 pb-3">
+    <p class="eyebrow mb-1">BACKUP · النسخ الاحتياطي</p>
+    <h1 class="page-title">النسخ الاحتياطي والتقرير اليومي</h1>
+    <p class="text-sm text-bark mt-1">كل يوم الساعة <b dir="ltr">@ViewBag.Time</b> يعمل التطبيق نسخة احتياطية كاملة، ويرسل «تقرير اليوم» مع النسخة بالبريد. تُحفظ آخر 30 نسخة هنا.</p>
+</div>
+
+@if (last != null)
+{
+    <div class="mx-4 card p-3 mb-4 text-sm"><span class="text-bark-l text-xs">آخر مرة:</span><br />@last</div>
+}
+
+<div class="mx-4 flex gap-2 mb-5 flex-wrap">
+    <form method="post" action="/backup/now">@Html.AntiForgeryToken()<button type="submit" class="btn-primary btn-sm">+ نسخة احتياطية الآن</button></form>
+    @if (mailOn)
+    {
+        <form method="post" action="/backup/now">@Html.AntiForgeryToken()<input type="hidden" name="send" value="true" /><button type="submit" class="btn-secondary btn-sm">إرسال التقرير الآن</button></form>
+    }
+</div>
+
+@* ── Email ── *@
+<div class="mx-4 card p-4 mb-5">
+    <div class="text-sm font-semibold mb-1">البريد</div>
+    @if (mailOn)
+    {
+        <p class="text-xs mb-3" style="color:#2F7A4A">● مفعّل — يُرسل من <span dir="ltr">@ViewBag.From</span></p>
+    }
+    else
+    {
+        <p class="text-xs mb-3" style="color:#CA292E">○ غير مفعّل بعد — النسخ الاحتياطية تُحفظ هنا كل يوم، لكن التقرير لا يُرسل حتى يُضاف حساب البريد في إعدادات الخادم.</p>
+    }
+    <form method="post" action="/backup/settings" class="flex flex-col gap-3">
+        @Html.AntiForgeryToken()
+        <label class="text-xs text-bark">يصل التقرير إلى (أكثر من بريد: افصل بفاصلة)
+            <input type="text" name="recipients" value="@ViewBag.Recipients" dir="ltr" class="form-input mt-1" placeholder="name@example.com, other@example.com" data-no-calc />
+        </label>
+        <label class="text-xs text-bark">الساعة
+            <input type="time" name="time" value="@ViewBag.Time" class="form-input mt-1" style="max-width:140px" />
+        </label>
+        <button type="submit" class="btn-primary btn-sm self-start">حفظ</button>
+    </form>
+</div>
+
+@* ── Saved backups ── *@
+<div class="px-4 mb-2 flex items-end justify-between">
+    <h2 class="section-title">النسخ المحفوظة</h2><span class="text-xs text-bark-l">@Model.Count من 30</span>
+</div>
+<div class="mx-4 card mb-8">
+    @if (!Model.Any())
+    {
+        <p class="px-4 py-3 text-sm text-bark">لا توجد نسخ بعد. اضغط «+ نسخة احتياطية الآن» أو انتظر أول نسخة تلقائية.</p>
+    }
+    @foreach (var b in Model)
+    {
+        <a href="/backup/@b.Id" class="flex items-center justify-between gap-3 px-4 py-3" style="border-top:1px solid #F1F1F2">
+            <span class="min-w-0">
+                <span class="text-sm font-semibold text-ink block" dir="ltr" style="text-align:right">@b.CreatedAt.ToLocalString()</span>
+                <span class="text-xs text-bark-l">@(b.Kind == "auto" ? "تلقائية" : "يدوية" + (b.CreatedBy != null ? " · " + b.CreatedBy : "")) · @(b.SizeBytes / 1024) KB</span>
+            </span>
+            <span class="btn-ghost btn-sm shrink-0">تنزيل</span>
+        </a>
+    }
+</div>
+<p class="px-4 pb-8 text-xs text-bark-l">كل ملف فيه: المخزون، الرفوف، Area Z، مستودع الخشب، المنتجات، المستخدمين (بدون كلمات المرور)، وحركات آخر 30 يوماً — Excel لتقرأه، و data.json لإرجاع البيانات إن احتجنا.</p>

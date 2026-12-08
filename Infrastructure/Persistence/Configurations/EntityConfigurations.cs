@@ -399,3 +399,27 @@ public class WoodMovementConfiguration : IEntityTypeConfiguration<WoodMovement>
         builder.HasOne<WoodItem>().WithMany().HasForeignKey(m => m.WoodItemId).OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+public class BackupFileConfiguration : IEntityTypeConfiguration<BackupFile>
+{
+    public void Configure(EntityTypeBuilder<BackupFile> builder)
+    {
+        builder.ToTable("BackupFiles");
+        builder.HasKey(b => b.Id);
+        builder.Property(b => b.Kind).HasMaxLength(10).IsRequired();
+        builder.Property(b => b.FileName).HasMaxLength(120).IsRequired();
+        builder.Property(b => b.CreatedBy).HasMaxLength(100);
+        builder.HasIndex(b => b.CreatedAt);
+    }
+}
+
+public class AppSettingConfiguration : IEntityTypeConfiguration<AppSetting>
+{
+    public void Configure(EntityTypeBuilder<AppSetting> builder)
+    {
+        builder.ToTable("AppSettings");
+        builder.HasKey(s => s.Key);
+        builder.Property(s => s.Key).HasMaxLength(60);
+        builder.Property(s => s.Value).HasMaxLength(1000);
+    }
+}
