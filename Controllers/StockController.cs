@@ -23,6 +23,19 @@ public class StockController : Controller
     [HttpGet("/alerts")]
     public async Task<IActionResult> Alerts(CancellationToken ct) => View(await _stock.GetAlertsAsync(ct));
 
+    /// <summary>Warning settings: every item with its warning number, in tabs (warehouse · Area Z · wood).</summary>
+    [HttpGet("/alerts/settings")]
+    public async Task<IActionResult> AlertSettings(string? t, [FromServices] IWoodService wood, [FromServices] ManolyWarehouse.Infrastructure.Services.IEditAccess access, CancellationToken ct)
+    {
+        var isAdmin = User.IsInRole("Admin");
+        var canWood = await access.CanEditWoodAsync();
+        if (!isAdmin && !canWood) return Forbid();
+        ViewBag.Tab = t;
+        ViewBag.IsAdmin = isAdmin;
+        ViewBag.Wood = canWood ? await wood.ListAsync(ct) : Array.Empty<WoodRow>();
+        return View(isAdmin ? await _stock.GetAlertSettingsAsync(ct) : Array.Empty<AlertRow>());
+    }
+
     /// <summary>Set an item's warning number. mode: default (warn at 0) · never · at (with alertAt).</summary>
     [HttpPost("alert")]
     [Authorize(Policy = "AdminOnly")]

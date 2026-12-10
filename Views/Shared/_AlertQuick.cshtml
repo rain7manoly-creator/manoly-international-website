@@ -15,7 +15,7 @@
     #aq-bar button { background:#CA292E; color:#fff; border-radius:8px; padding:8px 12px; font-weight:700; font-size:13px; }
     #aq-bar .aq-clear { background:transparent; color:#D1D3D4; padding:8px 4px; font-weight:400; }
 </style>
-<div id="aq-bar"><div><span><b id="aq-n">0</b> محدد</span><button type="button" id="aq-bulk-off">بدون تنبيه للمحدد</button><button type="button" class="aq-clear" id="aq-clear">إلغاء</button></div></div>
+<div id="aq-bar"><div><span><b id="aq-n">0</b> محدد</span><button type="button" id="aq-bulk-off">بدون تنبيه</button><button type="button" id="aq-bulk-zero" style="background:#fff;color:#231F20">عند النفاد</button><button type="button" class="aq-clear" id="aq-clear">إلغاء</button></div></div>
 <script>
 (() => {
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
@@ -29,8 +29,21 @@
         else { url = '/stock/alert'; f.append('kind', k); f.append('id', id); f.append('mode', off ? 'never' : at === 0 ? 'default' : 'at'); if (!off) f.append('alertAt', at); f.append('back', '/alerts'); }
         return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); });
     }
+    const keep = !!document.querySelector('[data-aq-keep]');
     function settle(box, off, at) {
         const row = box.closest('[data-aq-row]'), qty = +box.dataset.qty;
+        if (keep) {
+            const st = row.querySelector('[data-aq-state]');
+            if (st) st.textContent = off ? 'بدون تنبيه' : at === 0 ? 'عند النفاد' : `عند ${at}`;
+            row.dataset.state = off ? 'off' : 'on';
+            row.dataset.warn = !off && qty <= at ? '1' : '0';
+            row.classList.toggle('aq-warn', row.dataset.warn === '1');
+            const sv = box.querySelector('.aq-save'); sv.textContent = '✓'; setTimeout(() => sv.textContent = 'حفظ', 1500);
+            box.querySelector('.aq-at').value = '';
+            const pk = row.querySelector('.aq-pick'); if (pk) pk.checked = false;
+            updateBar(); document.dispatchEvent(new Event('aq-changed'));
+            return;
+        }
         if (off || qty > at) {
             row.classList.add('aq-done');
             setTimeout(() => { const sec = row.closest('[data-aq-sec]'); row.remove(); if (sec) { const n = sec.querySelectorAll('[data-aq-row]').length; const c = document.querySelector(`[data-aq-count="${sec.dataset.aqSec}"]`); if (c) c.textContent = n; if (!n) { sec.remove(); c?.closest('[data-aq-head]')?.remove(); } } updateBar(); }, 450);
@@ -57,16 +70,18 @@
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('aq-at')) { e.preventDefault(); save(e.target.closest('.aq'), false); } });
     document.addEventListener('change', e => {
         if (e.target.classList?.contains('aq-pick')) updateBar();
-        if (e.target.dataset?.aqAll) { document.querySelectorAll(`[data-aq-sec="${e.target.dataset.aqAll}"] .aq-pick`).forEach(c => c.checked = e.target.checked); updateBar(); }
+        if (e.target.dataset?.aqAll) { document.querySelectorAll(`[data-aq-sec="${e.target.dataset.aqAll}"] [data-aq-row]:not([hidden]) .aq-pick`).forEach(c => c.checked = e.target.checked); updateBar(); }
     });
     document.getElementById('aq-clear').onclick = () => { picked().forEach(c => c.checked = false); document.querySelectorAll('[data-aq-all]').forEach(c => c.checked = false); updateBar(); };
-    document.getElementById('aq-bulk-off').onclick = async ev => {
-        const rows = picked().map(c => c.closest('[data-aq-row]').querySelector('.aq'));
-        if (!rows.length || !confirm(`إيقاف التنبيه لـ ${rows.length} صنف؟`)) return;
+    async function bulk(ev, off) {
+        const rows = picked().map(c => c.closest('[data-aq-row]')?.querySelector('.aq')).filter(Boolean);
+        if (!rows.length || !confirm(off ? `إيقاف التنبيه لـ ${rows.length} صنف؟` : `تنبيه عند النفاد لـ ${rows.length} صنف؟`)) return;
         ev.target.disabled = true; let failed = 0;
-        for (const box of rows) { try { await request(box, true, null); settle(box, true, null); } catch { failed++; } }
+        for (const box of rows) { try { await request(box, off, off ? null : 0); settle(box, off, off ? null : 0); } catch { failed++; } }
         ev.target.disabled = false; document.querySelectorAll('[data-aq-all]').forEach(c => c.checked = false);
         if (failed) alert(`تعذّر حفظ ${failed}.`);
-    };
+    }
+    document.getElementById('aq-bulk-off').onclick = ev => bulk(ev, true);
+    document.getElementById('aq-bulk-zero').onclick = ev => bulk(ev, false);
 })();
 </script>

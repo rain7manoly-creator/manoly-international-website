@@ -68,6 +68,8 @@ public interface IStockService
     Task<LinkCandidatesViewModel?> GetLinkCandidatesAsync(int stockItemId, CancellationToken ct = default);
     Task<IReadOnlyList<AlertRow>> GetAlertsAsync(CancellationToken ct = default);
     Task<int> CountAlertsAsync(CancellationToken ct = default);
+    /// <summary>Every item that can warn (warehouse lines/products and Area Z products), with its warning number — for the settings page.</summary>
+    Task<IReadOnlyList<AlertRow>> GetAlertSettingsAsync(CancellationToken ct = default);
     Task SetAlertAsync(bool isLine, int id, int? alertAt, CancellationToken ct = default);
     Task<int?> GetProductAlertAtAsync(int productId, CancellationToken ct = default);
     Task SetAreaZAlertAsync(int productId, int? at, CancellationToken ct = default);
@@ -701,6 +703,44 @@ public class StockService : IStockService
         rows.AddRange(z.Select(p => new AlertRow(false, p.Id, "Area Z" + (p.Wh == null ? "" : " · " + p.Wh), p.Name, p.Qty, p.AreaZAlertAt, "ربطة", AreaZ: true)));
 
         // The wood warehouse has its own warnings page (/wood/alerts), kept apart from these
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<AlertRow>> GetAlertSettingsAsync(CancellationToken ct = default)
+    {
+        var lines = await _db.StockItems.AsNoTracking()
+            .Where(s => s.Total != null && s.QtyText == null)
+            .Where(s => _db.Products.Any(p => p.StockItemId == s.Id))
+            .OrderBy(s => s.SortOrder)
+            .Select(s => new { s.Id, s.Family, s.Name, s.Color, s.Total, s.AlertAt })
+            .ToListAsync(ct);
+        var rows = lines.Select(s => new AlertRow(true, s.Id, FamilyNames.GetValueOrDefault(s.Family, s.Family),
+            s.Name + (s.Color == "white" ? " — أبيض" : s.Color == "grey" ? " — سكني" : ""),
+            s.Total!.Value, s.AlertAt, StockItem.CountsInCartons(s.Family) ? "كرتونة" : "حبة")).ToList();
+
+        var products = await _db.Products.AsNoTracking()
+            .Where(p => p.StockItemId == null && (p.AlertAt != null || p.ShelfInventories.Any() || p.AreaZInventories.Any(a => !a.IsDispatched)))
+            .Select(p => new
+            {
+                p.Id, p.Name, Cat = p.Category.Name, p.AlertAt,
+                Qty = (p.ShelfInventories.Sum(si => (int?)si.BundleCount) ?? 0)
+                    + (p.AreaZInventories.Where(a => !a.IsDispatched).Sum(a => (int?)a.BundleCount) ?? 0)
+            })
+            .OrderBy(p => p.Cat).ThenBy(p => p.Name)
+            .ToListAsync(ct);
+        rows.AddRange(products.Select(p => new AlertRow(false, p.Id, p.Cat, p.Name, p.Qty, p.AlertAt, "ربطة")));
+
+        var z = await _db.Products.AsNoTracking()
+            .Where(p => p.AreaZAlertAt != null || p.AreaZInventories.Any(a => !a.IsDispatched))
+            .Select(p => new
+            {
+                p.Id, p.Name, p.AreaZAlertAt,
+                Qty = p.AreaZInventories.Where(a => !a.IsDispatched).Sum(a => (int?)a.BundleCount) ?? 0,
+                Wh = p.AreaZInventories.OrderByDescending(a => a.CreatedAt).Select(a => a.Warehouse.Name).FirstOrDefault()
+            })
+            .OrderBy(p => p.Wh).ThenBy(p => p.Name)
+            .ToListAsync(ct);
+        rows.AddRange(z.Select(p => new AlertRow(false, p.Id, p.Wh ?? "Area Z", p.Name, p.Qty, p.AreaZAlertAt, "ربطة", AreaZ: true)));
         return rows;
     }
 

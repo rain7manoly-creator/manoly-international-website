@@ -23,13 +23,13 @@
 <div class="px-4 pt-5 pb-3">
     <p class="eyebrow mb-1">ALERTS · التنبيهات</p>
     <h1 class="page-title">التنبيهات</h1>
-    @if (isAdmin && Model.Any())
-    {
-        <p class="text-xs text-bark-l mt-2">لكل صنف: اكتب الرقم الذي تريد التنبيه عنده واضغط «حفظ»، أو «بدون تنبيه» إذا لا تحتاج تنبيهاً له. لإيقاف كثير مرة واحدة: علّم المربعات ثم «بدون تنبيه للمحدد». يمكن إرجاع أي تنبيه من صفحة الصنف.</p>
-    }
     <p class="text-sm text-bark mt-1">
         <b style="color:#CA292E">@outRows.Count</b> نفد · <b style="color:#CA292E">@lowRows.Count</b> قارب على النفاد · <b style="color:#9A6200">@zRows.Count</b> Area Z
     </p>
+    @if (isAdmin)
+    {
+        <a href="/alerts/settings" class="btn-secondary btn-sm mt-3 inline-flex items-center gap-1">⚙ إعدادات التنبيهات</a>
+    }
 </div>
 
 @if (!Model.Any())
@@ -44,20 +44,15 @@
 @foreach (var (title, rows, kind) in new[] { ("نفد", outRows, "out"), ("قارب على النفاد", lowRows, "low"), ("Area Z — نفد أو قارب", zRows, "z") })
 {
     if (!rows.Any()) { continue; }
-    <div class="px-4 mb-2 flex items-end justify-between" data-aq-head>
-        <h2 class="section-title flex items-center gap-2" style="color:#CA292E">
-            @if (isAdmin) { <input type="checkbox" class="aq-pick" style="margin:0" data-aq-all="@kind" title="تحديد الكل" aria-label="تحديد الكل" /> }
-            @title
-        </h2>
-        <span class="text-xs text-bark-l" data-aq-count="@kind">@rows.Count</span>
+    <div class="px-4 mb-2 flex items-end justify-between">
+        <h2 class="section-title" style="color:#CA292E">@title</h2>
+        <span class="text-xs text-bark-l">@rows.Count</span>
     </div>
-    <div class="mx-4 card mb-6" data-aq-sec="@kind">
+    <div class="mx-4 card mb-6">
         @foreach (var r in rows)
         {
             var href = r.Wood ? $"/wood/{r.Id}" : r.IsLine ? $"/stock/items/{r.Id}" : r.AreaZ ? $"/area-z?q={Uri.EscapeDataString(r.Name)}" : (isAdmin ? $"/products/{r.Id}" : null);
-            var subBase = r.Group + (r.AreaZ && r.IsOut ? " · نفد من Area Z" : "");
-            <div class="al-row" data-aq-row>
-                @if (isAdmin) { <input type="checkbox" class="aq-pick" aria-label="تحديد" /> }
+            <div class="al-row">
                 <span class="al-ic @(kind == "z" ? (r.IsOut ? "out" : "low") : kind)" aria-hidden="true">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
@@ -66,15 +61,7 @@
                 <div class="flex-1 min-w-0">
                     @if (href != null) { <a href="@href" class="text-sm font-semibold text-ink">@r.Name</a> }
                     else { <span class="text-sm font-semibold text-ink">@r.Name</span> }
-                    <div class="al-sub" data-aq-sub data-base="@subBase">@subBase@(r.AlertAt is > 0 ? $" · التنبيه عند {r.AlertAt}" : "")</div>
-                    @if (isAdmin && !r.Wood)
-                    {
-                        <div class="aq" data-kind="@(r.AreaZ ? "z" : r.IsLine ? "line" : "product")" data-id="@r.Id" data-qty="@r.Qty">
-                            <input type="text" class="form-input aq-at" inputmode="numeric" placeholder="نبّه عند…" aria-label="نبّهني عند" data-no-calc />
-                            <button type="button" class="aq-save">حفظ</button>
-                            <button type="button" class="aq-off">بدون تنبيه</button>
-                        </div>
-                    }
+                    <div class="al-sub">@r.Group@(r.AlertAt is > 0 ? $" · التنبيه عند {r.AlertAt}" : "")@(r.AreaZ && r.IsOut ? " · نفد من Area Z" : "")</div>
                 </div>
                 <div class="text-left shrink-0">
                     <div class="al-q">@r.Qty.ToString("N0")</div>
@@ -83,9 +70,4 @@
             </div>
         }
     </div>
-}
-
-@if (isAdmin && Model.Any(r => !r.Wood))
-{
-    <partial name="_AlertQuick" />
 }

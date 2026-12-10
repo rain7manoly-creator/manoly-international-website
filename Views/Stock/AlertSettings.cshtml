@@ -1,0 +1,163 @@
+@model IReadOnlyList<ManolyWarehouse.Application.Services.AlertRow>
+@using System.Globalization
+@functions {
+    // text + state for the warehouse / wood rules (null or 0 = when it runs out, -1 = never)
+    static (string Text, bool Off, bool Warn) WhState(int? at, decimal qty)
+    {
+        if (at is int a && a < 0) return ("بدون تنبيه", true, false);
+        if (at is null || at == 0) return ("عند النفاد", false, qty <= 0);
+        return ($"عند {at}", false, qty <= at.Value);
+    }
+    // Area Z: null = never, 0 = when it runs out
+    static (string Text, bool Off, bool Warn) ZState(int? at, decimal qty)
+    {
+        if (at is null) return ("بدون تنبيه", true, false);
+        if (at == 0) return ("عند النفاد", false, qty <= 0);
+        return ($"عند {at}", false, qty <= at.Value);
+    }
+    static List<(string Key, string Title, int Count)> Tabs(bool admin, int wh, int z, int wood)
+    {
+        var t = new List<(string Key, string Title, int Count)>();
+        if (admin) { t.Add(("wh", "المستودع", wh)); t.Add(("z", "Area Z", z)); }
+        if (wood > 0) t.Add(("wood", "الخشب", wood));
+        return t;
+    }
+}
+@{
+    ViewData["Title"] = "إعدادات التنبيهات";
+    bool isAdmin = ViewBag.IsAdmin;
+    var wood = (IReadOnlyList<ManolyWarehouse.Application.Services.WoodRow>)ViewBag.Wood;
+    var wh = Model.Where(r => !r.AreaZ).ToList();
+    var z = Model.Where(r => r.AreaZ).ToList();
+    string tab = ViewBag.Tab as string ?? (isAdmin ? "wh" : "wood");
+    if (!isAdmin) { tab = "wood"; }
+
+    var tabs = Tabs(isAdmin, wh.Count, z.Count, wood.Count);
+}
+
+<style>
+    .as-tabs { display:flex; gap:6px; overflow-x:auto; padding:0 16px 2px; }
+    .as-tab { flex:none; padding:8px 14px; border-radius:999px; font-size:13px; font-weight:600; background:#fff; color:#58595B; border:1px solid #D1D3D4; }
+    .as-tab.on { background:#231F20; color:#fff; border-color:#231F20; }
+    .as-chip { padding:5px 11px; border-radius:999px; font-size:12px; background:#F1F1F2; color:#58595B; }
+    .as-chip.on { background:#CA292E; color:#fff; }
+    .as-row { display:flex; align-items:flex-start; gap:10px; padding:11px 14px; border-top:1px solid #F1F1F2; }
+    .as-row:first-child { border-top:0; }
+    .as-state { display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:999px; background:#EEF5F0; color:#2F7A4A; }
+    .as-row[data-state="off"] .as-state { background:#F1F1F2; color:#939598; }
+    .as-row.aq-warn .as-state { background:#FBECEC; color:#CA292E; }
+    .as-q { font-family:'Helvetica Neue',Helvetica,Arial,sans-serif; font-size:18px; font-weight:700; color:#231F20; line-height:1; }
+    .as-row.aq-warn .as-q { color:#CA292E; }
+</style>
+
+<div class="px-4 pt-5 pb-3">
+    <a href="@(tab == "wood" ? "/wood/alerts" : "/alerts")" class="eyebrow text-bark-l hover:text-bark mb-2 inline-flex items-center gap-1">
+        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        التنبيهات
+    </a>
+    <h1 class="page-title">إعدادات التنبيهات</h1>
+    <p class="text-xs text-bark-l mt-1">لكل صنف: اكتب الرقم الذي تريد التنبيه عنده واضغط «حفظ» (0 = عند النفاد)، أو «بدون تنبيه». لتغيير كثير مرة واحدة علّم المربعات ثم اختر من الشريط في الأسفل.</p>
+</div>
+
+<div class="as-tabs mb-3" role="tablist">
+    @foreach (var t in tabs)
+    {
+        <button type="button" class="as-tab @(t.Key == tab ? "on" : "")" data-tab="@t.Key" role="tab">@t.Title <span style="opacity:.6">@t.Count.ToString("N0")</span></button>
+    }
+</div>
+
+<div class="px-4 mb-3 flex flex-col gap-2">
+    <input type="search" id="as-q" class="form-input" placeholder="ابحث باسم الصنف أو المجموعة…" autocomplete="off" />
+    <div class="flex gap-2 flex-wrap items-center">
+        <button type="button" class="as-chip on" data-f="all">الكل</button>
+        <button type="button" class="as-chip" data-f="warn">ينبّه الآن</button>
+        <button type="button" class="as-chip" data-f="on">مع تنبيه</button>
+        <button type="button" class="as-chip" data-f="off">بدون تنبيه</button>
+        <label class="text-xs text-bark mr-auto flex items-center gap-1"><input type="checkbox" id="as-all" data-aq-all="@tab" style="width:20px;height:20px;accent-color:#CA292E" /> تحديد الظاهر</label>
+    </div>
+    <div class="text-xs text-bark-l"><span id="as-shown">0</span> صنف ظاهر</div>
+</div>
+
+<div data-aq-keep>
+    @if (isAdmin)
+    {
+        foreach (var (key, rows) in new[] { ("wh", wh), ("z", z) })
+        {
+            <div class="mx-4 card mb-24" data-aq-sec="@key" @(key == tab ? "" : "hidden")>
+                @foreach (var r in rows)
+                {
+                    var st = r.AreaZ ? ZState(r.AlertAt, r.Qty) : WhState(r.AlertAt, r.Qty);
+                    var href = r.IsLine ? $"/stock/items/{r.Id}" : r.AreaZ ? $"/area-z?q={Uri.EscapeDataString(r.Name)}" : $"/products/{r.Id}";
+                    <div class="as-row @(st.Warn ? "aq-warn" : "")" data-aq-row data-state="@(st.Off ? "off" : "on")" data-warn="@(st.Warn ? "1" : "0")" data-s="@((r.Name + " " + r.Group).ToLowerInvariant())">
+                        <input type="checkbox" class="aq-pick mt-1" aria-label="تحديد" />
+                        <div class="flex-1 min-w-0">
+                            <a href="@href" class="text-sm font-semibold text-ink">@r.Name</a>
+                            <div class="text-xs text-bark-l mt-0.5">@r.Group · <span class="as-state" data-aq-state>@st.Text</span></div>
+                            <div class="aq" data-kind="@(r.AreaZ ? "z" : r.IsLine ? "line" : "product")" data-id="@r.Id" data-qty="@r.Qty">
+                                <input type="text" class="form-input aq-at" inputmode="numeric" placeholder="نبّه عند…" aria-label="نبّهني عند" data-no-calc />
+                                <button type="button" class="aq-save">حفظ</button>
+                                <button type="button" class="aq-off">بدون تنبيه</button>
+                            </div>
+                        </div>
+                        <div class="text-left shrink-0"><div class="as-q">@r.Qty.ToString("N0")</div><div class="text-xs text-bark-l">@r.Unit</div></div>
+                    </div>
+                }
+            </div>
+        }
+    }
+    @if (wood.Count > 0)
+    {
+        <div class="mx-4 card mb-24" data-aq-sec="wood" @(tab == "wood" ? "" : "hidden")>
+            @foreach (var w in wood.OrderBy(w => w.Type).ThenBy(w => w.Name))
+            {
+                var st = WhState(w.AlertAt, w.Quantity);
+                <div class="as-row @(st.Warn ? "aq-warn" : "")" data-aq-row data-state="@(st.Off ? "off" : "on")" data-warn="@(st.Warn ? "1" : "0")" data-s="@((w.Name + " " + w.Type + " " + w.Code).ToLowerInvariant())">
+                    <input type="checkbox" class="aq-pick mt-1" aria-label="تحديد" />
+                    <div class="flex-1 min-w-0">
+                        <a href="/wood/@w.Id" class="text-sm font-semibold text-ink">@w.Name</a>
+                        <div class="text-xs text-bark-l mt-0.5">@w.Type@(w.Code != null ? " · " + w.Code : "") · <span class="as-state" data-aq-state>@st.Text</span></div>
+                        <div class="aq" data-kind="wood" data-id="@w.Id" data-qty="@w.Quantity.ToString(CultureInfo.InvariantCulture)">
+                            <input type="text" class="form-input aq-at" inputmode="numeric" placeholder="نبّه عند…" aria-label="نبّهني عند" data-no-calc />
+                            <button type="button" class="aq-save">حفظ</button>
+                            <button type="button" class="aq-off">بدون تنبيه</button>
+                        </div>
+                    </div>
+                    <div class="text-left shrink-0"><div class="as-q">@w.Qty</div><div class="text-xs text-bark-l">@w.Unit</div></div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<partial name="_AlertQuick" />
+
+<script>
+(() => {
+    let tab = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(tab)), f = 'all';
+    const q = document.getElementById('as-q'), all = document.getElementById('as-all');
+    function apply() {
+        const term = q.value.trim().toLowerCase(); let n = 0;
+        document.querySelectorAll('[data-aq-sec]').forEach(sec => {
+            const on = sec.dataset.aqSec === tab; sec.hidden = !on; if (!on) return;
+            sec.querySelectorAll('[data-aq-row]').forEach(r => {
+                const ok = (!term || r.dataset.s.includes(term)) &&
+                    (f === 'all' || (f === 'warn' && r.dataset.warn === '1') || (f === 'on' && r.dataset.state === 'on') || (f === 'off' && r.dataset.state === 'off'));
+                r.hidden = !ok; if (ok) n++;
+            });
+        });
+        document.getElementById('as-shown').textContent = n.toLocaleString('en');
+    }
+    document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+        tab = b.dataset.tab; all.dataset.aqAll = tab; all.checked = false;
+        document.querySelectorAll('.aq-pick:checked').forEach(c => c.checked = false); document.getElementById('aq-clear').click();
+        document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b));
+        history.replaceState(null, '', '?t=' + tab); apply();
+    });
+    document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+        f = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); apply();
+    });
+    q.addEventListener('input', apply);
+    document.addEventListener('aq-changed', () => { if (f !== 'all') apply(); });
+    apply();
+})();
+</script>

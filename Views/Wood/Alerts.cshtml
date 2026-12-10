@@ -14,43 +14,29 @@
     </a>
     <h1 class="page-title">تنبيهات الخشب</h1>
     <p class="text-sm text-bark mt-1"><b style="color:#CA292E">@outRows.Count</b> نفد · <b style="color:#CA292E">@lowRows.Count</b> قارب على النفاد</p>
-    <p class="text-xs text-bark-l mt-1">منفصلة عن تنبيهات المستودع. @(canEdit ? "لكل صنف: اكتب الرقم الذي تريد التنبيه عنده واضغط «حفظ»، أو «بدون تنبيه». لإيقاف كثير مرة واحدة علّم المربعات ثم «بدون تنبيه للمحدد»." : "")</p>
+    <p class="text-xs text-bark-l mt-1">منفصلة عن تنبيهات المستودع.</p>
+    @if (canEdit) { <a href="/alerts/settings?t=wood" class="btn-secondary btn-sm mt-3 inline-flex items-center gap-1">⚙ إعدادات التنبيهات</a> }
 </div>
 
 @if (!Model.Any())
 {
     <div class="mx-4 card p-6 text-center mb-6"><div style="font-size:32px">✓</div><div class="font-semibold text-ink mt-1">لا يوجد خشب ناقص</div></div>
 }
-@foreach (var (title, rows, sec) in new[] { ("نفد", outRows, "wout"), ("قارب على النفاد", lowRows, "wlow") })
+@foreach (var (title, rows) in new[] { ("نفد", outRows), ("قارب على النفاد", lowRows) })
 {
     if (!rows.Any()) { continue; }
-    <div class="px-4 mb-2 flex items-end justify-between" data-aq-head><h2 class="section-title flex items-center gap-2" style="color:#CA292E">@if (canEdit) { <input type="checkbox" class="aq-pick" style="margin:0" data-aq-all="@sec" aria-label="تحديد الكل" /> }@title</h2><span class="text-xs text-bark-l" data-aq-count="@sec">@rows.Count</span></div>
-    <div class="mx-4 card mb-6" data-aq-sec="@sec">
+    <div class="px-4 mb-2 flex items-end justify-between"><h2 class="section-title" style="color:#CA292E">@title</h2><span class="text-xs text-bark-l">@rows.Count</span></div>
+    <div class="mx-4 card mb-6">
         @foreach (var w in rows)
         {
-            var subBase = w.Type + (w.Code != null ? " · " + w.Code : "");
-            <div class="flex items-center gap-3 px-4 py-3" style="border-top:1px solid #F1F1F2" data-aq-row>
-                @if (canEdit) { <input type="checkbox" class="aq-pick" aria-label="تحديد" /> }
+            <a href="/wood/@w.Id" class="flex items-center gap-3 px-4 py-3" style="border-top:1px solid #F1F1F2">
                 <span style="width:10px;height:10px;border-radius:50%;flex:none;@(w.Quantity <= 0 ? "background:#CA292E" : "border:2px solid #CA292E")"></span>
                 <span class="flex-1 min-w-0">
-                    <a href="/wood/@w.Id" class="text-sm font-semibold text-ink block">@w.Name</a>
-                    <span class="text-xs text-bark-l" data-aq-sub data-base="@subBase">@subBase@(w.AlertAt is > 0 ? $" · التنبيه عند {w.AlertAt}" : "")</span>
-                    @if (canEdit)
-                    {
-                        <span class="aq" data-kind="wood" data-id="@w.Id" data-qty="@w.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)">
-                            <input type="text" class="form-input aq-at" inputmode="numeric" placeholder="نبّه عند…" aria-label="نبّهني عند" data-no-calc />
-                            <button type="button" class="aq-save">حفظ</button>
-                            <button type="button" class="aq-off">بدون تنبيه</button>
-                        </span>
-                    }
+                    <span class="text-sm font-semibold text-ink block">@w.Name</span>
+                    <span class="text-xs text-bark-l">@w.Type@(w.Code != null ? " · " + w.Code : "")@(w.AlertAt is > 0 ? $" · التنبيه عند {w.AlertAt}" : "")</span>
                 </span>
                 <span class="text-left shrink-0"><b class="history-qty" style="font-size:20px;color:#CA292E">@w.Qty</b> <span class="text-xs text-bark-l">@w.Unit</span></span>
-            </div>
+            </a>
         }
     </div>
-}
-
-@if (canEdit && Model.Any())
-{
-    <partial name="_AlertQuick" />
 }
