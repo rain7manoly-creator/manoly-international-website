@@ -6,6 +6,7 @@
     var custom = StockGroupRegistry.IsCustom(family);
     var cartons = StockItem.CountsInCartons(family);
     ViewData["Title"] = name;
+    var backUrl = "/stock/groups/" + family;
 }
 
 <style>.ln-edit[hidden] { display:none !important; }</style>
@@ -54,6 +55,7 @@
                     }
                 </div>
             </div>
+            <div class="mt-2"><partial name="_MoveLine" model="(i.Id, family, (string?)backUrl)" /></div>
             @if (true)
             {
                 <div class="ln-edit mt-2 flex flex-col gap-2" hidden>

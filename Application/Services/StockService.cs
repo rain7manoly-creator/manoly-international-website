@@ -79,6 +79,8 @@ public interface IStockService
     Task DeleteGroupAsync(string family, CancellationToken ct = default);
     Task<int> AddLinesAsync(string family, string lines, CancellationToken ct = default);
     Task RenameLineAsync(int id, string name, CancellationToken ct = default);
+    /// <summary>Move a line into another stock; its products take that stock's usual category. Returns (old family, products recategorised).</summary>
+    Task<(string From, int Recategorised)> MoveLineAsync(int id, string family, CancellationToken ct = default);
     Task<string> DeleteLineAsync(int id, CancellationToken ct = default);
 }
 
@@ -219,6 +221,44 @@ public class StockService : IStockService
         if (name.Length == 0) throw new DomainException("اكتب الاسم.");
         line.Rename(name.Length > 200 ? name[..200] : name);
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<(string From, int Recategorised)> MoveLineAsync(int id, string family, CancellationToken ct = default)
+    {
+        var line = await _db.StockItems.FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new DomainException("السطر غير موجود.");
+        if (!NewLineFamilies.Contains(family)) throw new DomainException("اختر مخزوناً.");
+        var from = line.Family;
+        if (from == family) return (from, 0);
+        var sort = (await _db.StockItems.Where(s => s.Family == family).MaxAsync(s => (int?)s.SortOrder, ct) ?? 0) + 1;
+        line.MoveToFamily(family, sort);
+        if (line.Color != null) line.SetColor(null);   // listed by name in the new stock
+
+        // its products take the category most products of that stock already use
+        var targetIds = await _db.StockItems.Where(s => s.Family == family && s.Id != id).Select(s => s.Id).ToListAsync(ct);
+        var cat = await _db.Products.Where(p => p.StockItemId != null && targetIds.Contains(p.StockItemId.Value))
+            .GroupBy(p => p.CategoryId).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefaultAsync(ct);
+        var by = _currentUser.UserId ?? "admin";
+        var recat = 0;
+        foreach (var p in await _db.Products.Where(p => p.StockItemId == id).ToListAsync(ct))
+            if (cat != null && p.CategoryId != cat) { p.Update(p.Name, cat.Value, by); recat++; }
+
+        // pieces ↔ cartons: count again from the shelves and Area Z
+        if (StockItem.CountsInCartons(from) != StockItem.CountsInCartons(family) && await _db.Products.AnyAsync(p => p.StockItemId == id, ct))
+        {
+            await _db.SaveChangesAsync(ct);
+            var cartons = StockItem.CountsInCartons(family);
+            var shelf = await _db.ShelfInventory.Where(si => si.Product.StockItemId == id)
+                .SumAsync(si => (int?)(cartons ? si.BundleCount : si.BundleCount * si.UnitsPerBundle), ct) ?? 0;
+            var z = await _db.AreaZInventory.Where(a => !a.IsDispatched && a.Product.StockItemId == id)
+                .SumAsync(a => (int?)(cartons ? a.BundleCount : a.BundleCount * a.UnitsPerBundle), ct) ?? 0;
+            var before = line.Total;
+            line.SetValues(family is "metro" or "sh" ? shelf + z : line.Warehouse, null, line.Ordered, line.OnWay, shelf + z, by);
+            if (before != shelf + z)
+                _db.StockMovements.Add(StockMovement.Create(line, shelf + z - (before ?? 0), before, shelf + z,
+                    cartons ? "نُقل إلى مخزون يُعدّ بالكرتونة" : "نُقل إلى مخزون يُعدّ بالحبة", null, by));
+        }
+        await _db.SaveChangesAsync(ct);
+        return (from, recat);
     }
 
     public async Task<string> DeleteLineAsync(int id, CancellationToken ct = default)

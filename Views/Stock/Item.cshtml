@@ -97,6 +97,7 @@
             <input type="text" name="name" value="@s.Name" class="form-input flex-1" required maxlength="200" aria-label="اسم السطر" />
             <button type="submit" class="btn-primary btn-sm shrink-0">حفظ</button>
         </form>
+        <div class="mt-1"><partial name="_MoveLine" model="(s.Id, s.Family, (string?)null)" /></div>
         <form method="post" action="/stock/items/@s.Id/delete" id="del-line" class="mt-1">
             @Html.AntiForgeryToken()
             <button type="button" class="btn-ghost btn-sm" style="color:#CA292E"

@@ -208,6 +208,17 @@ public class StockController : Controller
         return LocalRedirect(!string.IsNullOrEmpty(back) && Url.IsLocalUrl(back) ? back : $"/stock/items/{id}");
     }
 
+    [HttpPost("items/{id:int}/move")]
+    [Authorize(Policy = "AdminOnly")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> MoveLine(int id, string family, string? back, CancellationToken ct)
+    {
+        var (from, recat) = await _stock.MoveLineAsync(id, family, ct);
+        TempData["SuccessMessage"] = $"نُقل السطر إلى «{StockService.FamilyNames.GetValueOrDefault(family, family)}»" +
+            (recat > 0 ? $" وتغيّر تصنيف {recat} منتج." : ".");
+        return LocalRedirect(!string.IsNullOrEmpty(back) && Url.IsLocalUrl(back) ? back : $"/stock/items/{id}");
+    }
+
     [HttpPost("items/{id:int}/delete")]
     [Authorize(Policy = "AdminOnly")]
     [ValidateAntiForgeryToken]

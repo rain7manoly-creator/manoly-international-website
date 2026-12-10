@@ -1,0 +1,17 @@
+@model (int Id, string Family, string? Back)
+@{
+    var fams = ManolyWarehouse.Application.Services.StockService.NewLineFamilies;
+    var names = ManolyWarehouse.Application.Services.StockService.FamilyNames;
+}
+<form method="post" action="/stock/items/@Model.Id/move" class="flex items-center gap-2">
+    @Html.AntiForgeryToken()
+    @if (Model.Back != null) { <input type="hidden" name="back" value="@Model.Back" /> }
+    <label class="text-xs text-bark shrink-0" for="mv-@Model.Id">نقل إلى</label>
+    <select id="mv-@Model.Id" name="family" class="form-input flex-1" style="min-height:36px;padding:4px 8px;font-size:13px"
+            onchange="if (this.value && this.value !== '@Model.Family') this.form.submit()">
+        @foreach (var f in fams)
+        {
+            <option value="@f" selected="@(f == Model.Family)">@names.GetValueOrDefault(f, f)</option>
+        }
+    </select>
+</form>
