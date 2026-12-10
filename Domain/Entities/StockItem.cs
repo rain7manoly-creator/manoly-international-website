@@ -81,6 +81,8 @@ public class StockItem
     public int? AlertAt { get; private set; }
     public void SetAlertAt(int? alertAt) => AlertAt = alertAt;
     public void Rename(string name) => Name = name;
+    /// <summary>Move the line into another stock (family), placed at the given position.</summary>
+    public void MoveToFamily(string family, int sortOrder) { Family = family; SortOrder = sortOrder; }
 
     /// <summary>Non-numeric quantity and extra file columns, replaced when a newer Excel file is imported.</summary>
     public void SetFileData(string? qtyText, string? extraJson)

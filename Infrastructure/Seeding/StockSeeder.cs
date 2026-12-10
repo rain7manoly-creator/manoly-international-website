@@ -269,6 +269,14 @@ public static class StockSeeder
         }
 
         // Every product still outside the stock goes into one (by its name), 8/12
+        // The 321200 Metro pipes (white / grey) belong in the Metro stock, with their products in the Metro category
+        const string pipesStep = "move-321200-to-metro-2026-12-10";
+        if (!await db.StockImports.AnyAsync(i => i.Name == pipesStep, ct))
+        {
+            try { await MovePipesToMetroAsync(db, pipesStep, logger, ct); }
+            catch (Exception ex) { logger.LogError(ex, "Step {Step} failed", pipesStep); db.ChangeTracker.Clear(); }
+        }
+
         const string connectAllStep = "connect-remaining-products-2026-12-08";
         if (!await db.StockImports.AnyAsync(i => i.Name == connectAllStep, ct))
         {
@@ -400,6 +408,49 @@ public static class StockSeeder
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Merge colourless metro ({Step}): {Lines} lines removed, {Moved} products moved, target {Target}",
             step, extras.Count, moved, target?.Id);
+    }
+
+    private static async Task MovePipesToMetroAsync(AppDbContext db, string step, ILogger logger, CancellationToken ct)
+    {
+        var rx = new System.Text.RegularExpressions.Regex(@"(?<!\d)321200(?!\d)");
+        var lines = (await db.StockItems.Where(s => s.Family != "metro" && s.Family != "metro-code").ToListAsync(ct))
+            .Where(s => rx.IsMatch(s.Name)).ToList();
+        var metroIds = await db.StockItems.Where(s => s.Family == "metro").Select(s => s.Id).ToListAsync(ct);
+        var metroCat = await db.Products.Where(p => p.StockItemId != null && metroIds.Contains(p.StockItemId.Value))
+            .GroupBy(p => p.CategoryId).OrderByDescending(g => g.Count()).Select(g => (int?)g.Key).FirstOrDefaultAsync(ct);
+        var sort = (await db.StockItems.Where(s => s.Family == "metro").MaxAsync(s => (int?)s.SortOrder, ct) ?? 0) + 1;
+        int moved = 0, recat = 0;
+        foreach (var grp in lines.GroupBy(s => s.Name.Contains("سكني") || s.Name.Contains("رمادي") ? "grey" : "white"))
+        {
+            var target = grp.OrderBy(s => s.Id).First();
+            var extras = grp.Where(s => s.Id != target.Id).ToList();
+            target.MoveToFamily("metro", sort++);
+            // no colour field: listed by name in Metro «أصناف أخرى» (coloured lines are size tables)
+            target.Rename("مواسير Metro 321200 — " + (grp.Key == "grey" ? "سكني" : "أبيض"));
+            target.SetColor(null);
+            var ids = grp.Select(s => s.Id).ToList();
+            foreach (var p in await db.Products.Where(p => p.StockItemId != null && ids.Contains(p.StockItemId.Value)).ToListAsync(ct))
+            {
+                if (p.StockItemId != target.Id) p.LinkStock(target.Id, "import");
+                if (metroCat != null && p.CategoryId != metroCat) { p.Update(p.Name, metroCat.Value, "import"); recat++; }
+                moved++;
+            }
+            db.StockItems.RemoveRange(extras);
+            await db.SaveChangesAsync(ct);
+
+            var shelf = await db.ShelfInventory.Where(si => si.Product.StockItemId == target.Id)
+                .SumAsync(si => (int?)(si.BundleCount * si.UnitsPerBundle), ct) ?? 0;
+            var z = await db.AreaZInventory.Where(a => !a.IsDispatched && a.Product.StockItemId == target.Id)
+                .SumAsync(a => (int?)(a.BundleCount * a.UnitsPerBundle), ct) ?? 0;
+            var before = target.Total;
+            target.SetValues(shelf + z, target.Shops, target.Ordered, target.OnWay, shelf + z, "import");
+            if (before != shelf + z)
+                db.StockMovements.Add(StockMovement.Create(target, shelf + z - before, before, shelf + z,
+                    "نُقل إلى مخزون ميترو" + (extras.Count > 0 ? " ودُمج مع «" + string.Join("، ", extras.Select(e => e.Name)) + "»" : ""), null, "import"));
+        }
+        db.StockImports.Add(StockImport.Create(step));
+        await db.SaveChangesAsync(ct);
+        logger.LogWarning("321200 pipes: {Lines} lines → metro, {Moved} products, {Recat} recategorised to {Cat}", lines.Count, moved, recat, metroCat);
     }
 
     private record WoodRowJson(string? code, string name, string type, string unit, decimal qty, string? perBundle,
