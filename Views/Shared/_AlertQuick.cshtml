@@ -1,0 +1,72 @@
+@* Quick warning clean-up on the warnings pages: per row a number + «حفظ» + «بدون تنبيه»,
+   tick boxes and one button to switch off many at once. Saves without reloading the page. *@
+@Html.AntiForgeryToken()
+<style>
+    .aq { display:flex; gap:6px; align-items:center; margin-top:6px; flex-wrap:wrap; }
+    .aq-at { width:92px; min-height:34px !important; padding:4px 8px !important; font-size:13px !important; }
+    .aq button { min-height:34px; padding:0 10px; border-radius:8px; font-size:12px; font-weight:600; }
+    .aq-save { background:#CA292E; color:#fff; }
+    .aq-off { background:#fff; color:#58595B; border:1px solid #D1D3D4; }
+    .aq-pick { width:20px; height:20px; accent-color:#CA292E; flex:none; }
+    .aq-done { opacity:.35; transition:opacity .4s; pointer-events:none; }
+    #aq-bar { position:fixed; inset-inline:0; bottom:64px; z-index:40; display:none; justify-content:center; pointer-events:none; }
+    #aq-bar.on { display:flex; }
+    #aq-bar > div { pointer-events:auto; background:#231F20; color:#fff; border-radius:12px; padding:8px 10px 8px 14px; display:flex; gap:10px; align-items:center; box-shadow:0 6px 20px rgba(0,0,0,.25); font-size:13px; }
+    #aq-bar button { background:#CA292E; color:#fff; border-radius:8px; padding:8px 12px; font-weight:700; font-size:13px; }
+    #aq-bar .aq-clear { background:transparent; color:#D1D3D4; padding:8px 4px; font-weight:400; }
+</style>
+<div id="aq-bar"><div><span><b id="aq-n">0</b> محدد</span><button type="button" id="aq-bulk-off">بدون تنبيه للمحدد</button><button type="button" class="aq-clear" id="aq-clear">إلغاء</button></div></div>
+<script>
+(() => {
+    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+    const toInt = v => { v = (v || '').toString().trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); return v === '' || isNaN(+v) ? null : Math.max(0, Math.round(+v)); };
+    function request(box, off, at) {
+        const k = box.dataset.kind, id = box.dataset.id, f = new FormData();
+        f.append('__RequestVerificationToken', token);
+        let url;
+        if (k === 'z') { url = '/area-z/alert'; f.append('productId', id); f.append('mode', off ? 'off' : at === 0 ? 'out' : 'at'); if (!off) f.append('at', at); }
+        else if (k === 'wood') { url = `/wood/${id}/alert`; f.append('mode', off ? 'never' : at === 0 ? 'default' : 'at'); if (!off) f.append('at', at); }
+        else { url = '/stock/alert'; f.append('kind', k); f.append('id', id); f.append('mode', off ? 'never' : at === 0 ? 'default' : 'at'); if (!off) f.append('alertAt', at); f.append('back', '/alerts'); }
+        return fetch(url, { method: 'POST', body: f, credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); });
+    }
+    function settle(box, off, at) {
+        const row = box.closest('[data-aq-row]'), qty = +box.dataset.qty;
+        if (off || qty > at) {
+            row.classList.add('aq-done');
+            setTimeout(() => { const sec = row.closest('[data-aq-sec]'); row.remove(); if (sec) { const n = sec.querySelectorAll('[data-aq-row]').length; const c = document.querySelector(`[data-aq-count="${sec.dataset.aqSec}"]`); if (c) c.textContent = n; if (!n) { sec.remove(); c?.closest('[data-aq-head]')?.remove(); } } updateBar(); }, 450);
+        } else {
+            const s = row.querySelector('[data-aq-sub]'); if (s) s.textContent = s.dataset.base + (at > 0 ? ` · التنبيه عند ${at}` : '');
+            box.querySelector('.aq-save').textContent = '✓';
+            setTimeout(() => box.querySelector('.aq-save').textContent = 'حفظ', 1500);
+        }
+    }
+    async function save(box, off) {
+        const at = off ? null : toInt(box.querySelector('.aq-at').value);
+        if (!off && at === null) { box.querySelector('.aq-at').focus(); return; }
+        box.querySelectorAll('button').forEach(b => b.disabled = true);
+        try { await request(box, off, at); settle(box, off, at); }
+        catch { alert('تعذّر الحفظ، حاول مرة أخرى.'); }
+        finally { box.querySelectorAll('button').forEach(b => b.disabled = false); }
+    }
+    const picked = () => [...document.querySelectorAll('.aq-pick:checked')];
+    function updateBar() { const n = picked().length; document.getElementById('aq-n').textContent = n; document.getElementById('aq-bar').classList.toggle('on', n > 0); }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('.aq-save, .aq-off'); if (!b) return;
+        e.preventDefault(); save(b.closest('.aq'), b.classList.contains('aq-off'));
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('aq-at')) { e.preventDefault(); save(e.target.closest('.aq'), false); } });
+    document.addEventListener('change', e => {
+        if (e.target.classList?.contains('aq-pick')) updateBar();
+        if (e.target.dataset?.aqAll) { document.querySelectorAll(`[data-aq-sec="${e.target.dataset.aqAll}"] .aq-pick`).forEach(c => c.checked = e.target.checked); updateBar(); }
+    });
+    document.getElementById('aq-clear').onclick = () => { picked().forEach(c => c.checked = false); document.querySelectorAll('[data-aq-all]').forEach(c => c.checked = false); updateBar(); };
+    document.getElementById('aq-bulk-off').onclick = async ev => {
+        const rows = picked().map(c => c.closest('[data-aq-row]').querySelector('.aq'));
+        if (!rows.length || !confirm(`إيقاف التنبيه لـ ${rows.length} صنف؟`)) return;
+        ev.target.disabled = true; let failed = 0;
+        for (const box of rows) { try { await request(box, true, null); settle(box, true, null); } catch { failed++; } }
+        ev.target.disabled = false; document.querySelectorAll('[data-aq-all]').forEach(c => c.checked = false);
+        if (failed) alert(`تعذّر حفظ ${failed}.`);
+    };
+})();
+</script>
