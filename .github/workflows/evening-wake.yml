@@ -1,0 +1,13 @@
+# The app's server sleeps when nobody uses it, and the evening report (20:00 Palestine time)
+# only runs while it is awake. This opens the app every 10 minutes around that time so it is awake.
+# 17:00–18:50 UTC covers 20:00 in both winter (UTC+2) and summer (UTC+3).
+name: Wake the app for the evening report
+on:
+  schedule:
+    - cron: "*/10 17-18 * * *"
+  workflow_dispatch:
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -s -o /dev/null -w "%{http_code}\n" --retry 3 --retry-delay 10 --max-time 60 https://manoly-warehouse.fly.dev/health || true

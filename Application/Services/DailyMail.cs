@@ -89,20 +89,28 @@ public class DailyJob : BackgroundService
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow.ToLocal();
         var time = TimeOnly.TryParse(await DailySettings.GetAsync(db, DailySettings.TimeKey, ct) ?? DailySettings.DefaultTime, out var t) ? t : new TimeOnly(20, 0);
-        if (TimeOnly.FromDateTime(now) < time) return;
+        var today = DateOnly.FromDateTime(now);
+        // Before today's time: if the server was asleep last evening, send yesterday's report now
+        var day = TimeOnly.FromDateTime(now) >= time ? today : today.AddDays(-1);
+        if (day != today)
+        {
+            // only catch up once the daily email has run at least once (not on a fresh install)
+            if (!await db.StockImports.AnyAsync(i => i.Name.StartsWith("daily-"), ct)) return;
+        }
 
-        // Claim today (the name is unique, so only one server wins)
-        var claim = $"daily-{DateOnly.FromDateTime(now):yyyy-MM-dd}";
+        // Claim the day (the name is unique, so only one server wins)
+        var claim = $"daily-{day:yyyy-MM-dd}";
         if (await db.StockImports.AnyAsync(i => i.Name == claim, ct)) return;
         db.StockImports.Add(StockImport.Create(claim));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { return; }   // the other server took it
 
-        await RunAsync(scope.ServiceProvider, "auto", null, ct);
+        if (day != today) _log.LogWarning("Daily report for {Day} was missed (server asleep) — sending it now", day);
+        await RunAsync(scope.ServiceProvider, "auto", null, ct, day);
     }
 
     /// <summary>Backup + email now. Returns a line for the page («تم…» / the problem).</summary>
-    public static async Task<string> RunAsync(IServiceProvider sp, string kind, string? by, CancellationToken ct)
+    public static async Task<string> RunAsync(IServiceProvider sp, string kind, string? by, CancellationToken ct, DateOnly? day = null)
     {
         var db = sp.GetRequiredService<AppDbContext>();
         var log = sp.GetRequiredService<ILogger<DailyJob>>();
@@ -116,7 +124,7 @@ public class DailyJob : BackgroundService
         {
             try
             {
-                var report = await sp.GetRequiredService<IReportService>().BuildAsync(null, ct);
+                var report = await sp.GetRequiredService<IReportService>().BuildAsync(day, ct);
                 var html = ReportEmail.Render(report);
                 var subject = $"تقرير المستودع — {report.Day:yyyy/MM/dd}";
                 // Gmail takes up to 25 MB; above ~15 MB send the report without the file (it stays in the app)
