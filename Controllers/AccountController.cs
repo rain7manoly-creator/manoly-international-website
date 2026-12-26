@@ -66,7 +66,7 @@ public class AccountController : Controller
 
         if (result.IsLockedOut)
         {
-            ModelState.AddModelError(string.Empty, "الحساب مقفل مؤقتاً بسبب محاولات فاشلة متكررة.");
+            ModelState.AddModelError(string.Empty, "الحساب مقفل 10 دقائق بسبب محاولات خاطئة متكررة. انتظر قليلاً أو اطلب من المسؤول كلمة مرور جديدة.");
         }
         else
         {

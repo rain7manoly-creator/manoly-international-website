@@ -149,9 +149,18 @@ public class UserService : IUserService
 
         if (!resetResult.Succeeded)
         {
-            var errors = string.Join(", ", resetResult.Errors.Select(e => e.Description));
-            throw new DomainException($"فشل تعيين كلمة المرور: {errors}");
+            var codes = resetResult.Errors.Select(e => e.Code).ToList();
+            var why = new List<string>();
+            if (codes.Contains("PasswordRequiresDigit")) why.Add("رقماً واحداً على الأقل");
+            if (codes.Contains("PasswordRequiresUpper")) why.Add("حرفاً إنجليزياً كبيراً واحداً على الأقل (مثل A)");
+            throw new DomainException(why.Count > 0
+                ? "لم تتغير كلمة المرور: يجب أن تحتوي " + string.Join(" و", why) + "."
+                : "لم تتغير كلمة المرور: " + string.Join(", ", resetResult.Errors.Select(e => e.Description)));
         }
+
+        // A new password also unlocks the account (5 wrong tries lock it for 10 minutes)
+        await _userManager.SetLockoutEndDateAsync(user, null);
+        await _userManager.ResetAccessFailedCountAsync(user);
 
         _logger.LogInformation("Password reset for user {Id} by {Admin}", id, currentUserId);
     }

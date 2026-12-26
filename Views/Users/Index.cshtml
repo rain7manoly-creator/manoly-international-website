@@ -108,8 +108,10 @@
             @Html.AntiForgeryToken()
             <div class="form-group">
                 <label class="form-label">كلمة المرور الجديدة</label>
-                <input type="password" name="newPassword" class="form-input"
-                       minlength="8" required placeholder="8 أحرف على الأقل"/>
+                <input type="text" name="newPassword" class="form-input" dir="ltr" autocomplete="off"
+                       minlength="8" required pattern="(?=.*[0-9])(?=.*[A-Z]).{8,}" placeholder="مثال: Layal2026"
+                       title="8 أحرف على الأقل، فيها رقم وحرف إنجليزي كبير"/>
+                <p class="text-xs text-bark-l mt-1">8 أحرف على الأقل، وفيها <b>رقم</b> و<b>حرف إنجليزي كبير</b> (مثل A). الكلمة ظاهرة لتكتبها صحيحة.</p>
             </div>
             <div class="flex gap-3">
                 <button type="submit" class="btn-primary flex-1">تعيين</button>
